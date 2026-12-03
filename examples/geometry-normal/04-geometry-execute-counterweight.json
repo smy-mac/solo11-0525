@@ -1,0 +1,14 @@
+{
+  "evidence": {
+    "actual_id": "geometry-normal-4",
+    "source": "training",
+    "time": 3
+  },
+  "kind": "counterweight",
+  "mass": 800000000,
+  "position": 485,
+  "section": "anchor",
+  "temperature": 35000,
+  "version": "v1",
+  "request_id": "geometry-normal-4"
+}

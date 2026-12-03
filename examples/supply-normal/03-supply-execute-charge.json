@@ -1,0 +1,18 @@
+{
+  "amount": 200,
+  "batch": "start",
+  "evidence": {
+    "actual_id": "supply-normal-3",
+    "source": "training",
+    "time": 3
+  },
+  "kind": "charge",
+  "sections": [
+    "east"
+  ],
+  "valid": [
+    3,
+    10000
+  ],
+  "request_id": "supply-normal-3"
+}

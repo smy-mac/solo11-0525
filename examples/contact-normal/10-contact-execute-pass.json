@@ -1,0 +1,32 @@
+{
+  "arcs": 0,
+  "bow": "bow",
+  "bow_sequence": 2,
+  "cell": "wire",
+  "cell_version": "v1",
+  "condition": "offline",
+  "direction": "forward",
+  "distance": 1,
+  "end": 1000,
+  "evidence": {
+    "actual_id": "contact-normal-10",
+    "source": "training",
+    "time": 111
+  },
+  "force": 90,
+  "interval": [
+    110,
+    111
+  ],
+  "journey": "trip",
+  "kind": "pass",
+  "pass_id": "two",
+  "plan": "zero-margin",
+  "slot": "offline-slot",
+  "speed": 10000,
+  "start": 999,
+  "strip": "old",
+  "strip_version": "v1",
+  "wire_sequence": 2,
+  "request_id": "contact-normal-10"
+}

@@ -1,0 +1,20 @@
+{
+  "anchor": "anchor",
+  "cell": "wire",
+  "cursor": 0,
+  "initial": 5000,
+  "kind": "wire",
+  "limits": [
+    0,
+    1000
+  ],
+  "material": "copper",
+  "material_version": "v1",
+  "mg_per_um": 50,
+  "minimum": 4979,
+  "opening_id": "opening",
+  "section": "east",
+  "source": "training",
+  "version": "v1",
+  "request_id": "contact-normal-4"
+}

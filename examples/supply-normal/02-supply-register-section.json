@@ -1,0 +1,53 @@
+{
+  "boundaries": [
+    {
+      "bridge": true,
+      "other": "east",
+      "point": 1000
+    }
+  ],
+  "cells": [
+    "west-wire"
+  ],
+  "combinations": [
+    {
+      "rated": 110,
+      "rectifiers": [
+        "west1",
+        "west2"
+      ],
+      "resistance": 40,
+      "u0": 720,
+      "voltage": [
+        "715.6",
+        730
+      ]
+    },
+    {
+      "rated": 110,
+      "rectifiers": [
+        "west1"
+      ],
+      "resistance": 50,
+      "u0": 721,
+      "voltage": [
+        "715.5",
+        730
+      ]
+    }
+  ],
+  "kind": "section",
+  "limits": [
+    1000,
+    3000
+  ],
+  "opening_id": "opening",
+  "rectifiers": [
+    "west1",
+    "west2"
+  ],
+  "section": "west",
+  "source": "training",
+  "version": "v1",
+  "request_id": "supply-normal-2"
+}

@@ -1,0 +1,14 @@
+{
+  "b": 70,
+  "d": 180,
+  "evidence": {
+    "actual_id": "supply-normal-5",
+    "source": "training",
+    "time": 20
+  },
+  "kind": "settle",
+  "outage": false,
+  "slot": "first",
+  "version": "v1",
+  "request_id": "supply-normal-5"
+}

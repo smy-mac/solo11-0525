@@ -1,0 +1,15 @@
+{
+  "b": 70,
+  "batch": "start",
+  "d": 180,
+  "h": 20,
+  "interval": [
+    10,
+    20
+  ],
+  "kind": "slot",
+  "section": "east",
+  "slot": "first",
+  "version": "v1",
+  "request_id": "supply-normal-4"
+}

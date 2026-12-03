@@ -1,0 +1,30 @@
+{
+  "arcs": 5,
+  "bow": "bow",
+  "bow_sequence": 1,
+  "cell": "wire",
+  "cell_version": "v1",
+  "condition": "offline",
+  "direction": "forward",
+  "distance": 1000,
+  "end": 1000,
+  "evidence": {
+    "actual_id": "contact-normal-8",
+    "source": "training",
+    "time": 110
+  },
+  "force": 90,
+  "interval": [
+    10,
+    110
+  ],
+  "kind": "pass",
+  "pass_id": "one",
+  "slot": "offline-slot",
+  "speed": 20000,
+  "start": 0,
+  "strip": "old",
+  "strip_version": "v1",
+  "wire_sequence": 1,
+  "request_id": "contact-normal-8"
+}

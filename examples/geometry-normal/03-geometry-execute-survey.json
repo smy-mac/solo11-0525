@@ -1,0 +1,28 @@
+{
+  "evidence": {
+    "actual_id": "geometry-normal-3",
+    "source": "training",
+    "time": 2
+  },
+  "kind": "survey",
+  "measurements": [
+    {
+      "height": 5500,
+      "id": "L",
+      "stagger": 20
+    },
+    {
+      "height": 5480,
+      "id": "M",
+      "stagger": -20
+    },
+    {
+      "height": 5500,
+      "id": "R",
+      "stagger": 20
+    }
+  ],
+  "section": "anchor",
+  "version": "v1",
+  "request_id": "geometry-normal-3"
+}

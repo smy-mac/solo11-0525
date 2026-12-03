@@ -1,0 +1,38 @@
+{
+  "bands": [
+    {
+      "force": [
+        60,
+        100
+      ],
+      "per_arc": 20,
+      "per_m": 2,
+      "speed": [
+        0,
+        10000
+      ]
+    },
+    {
+      "force": [
+        70,
+        110
+      ],
+      "per_arc": 20,
+      "per_m": 2,
+      "speed": [
+        10000,
+        20000
+      ]
+    }
+  ],
+  "kind": "material",
+  "material": "carbon",
+  "opening_id": "opening",
+  "source": "training",
+  "speed": [
+    0,
+    20000
+  ],
+  "version": "v1",
+  "request_id": "contact-normal-1"
+}

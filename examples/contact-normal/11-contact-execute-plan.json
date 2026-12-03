@@ -1,0 +1,23 @@
+{
+  "bow": "bow",
+  "direction": "forward",
+  "journey": "blocked",
+  "kind": "plan",
+  "pieces": [
+    {
+      "cell": "wire",
+      "cell_version": "v1",
+      "condition": "offline",
+      "end": 1000,
+      "interval": [
+        111,
+        112
+      ],
+      "slot": "offline-slot",
+      "speed": 10000,
+      "start": 999
+    }
+  ],
+  "plan": "below",
+  "request_id": "contact-normal-11"
+}

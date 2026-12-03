@@ -1,0 +1,12 @@
+{
+  "bow": "bow",
+  "evidence": {
+    "actual_id": "contact-normal-6",
+    "source": "training",
+    "time": 0
+  },
+  "kind": "install",
+  "strip": "old",
+  "version": "v1",
+  "request_id": "contact-normal-6"
+}

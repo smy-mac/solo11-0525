@@ -1,0 +1,14 @@
+{
+  "b": 70,
+  "d": 180,
+  "h": 0,
+  "interval": [
+    10,
+    20
+  ],
+  "kind": "slot",
+  "section": "west",
+  "slot": "other",
+  "version": "v1",
+  "request_id": "supply-normal-6"
+}

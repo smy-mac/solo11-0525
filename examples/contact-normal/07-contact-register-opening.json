@@ -1,0 +1,21 @@
+{
+  "cell": "wire",
+  "cell_version": "v1",
+  "condition": "offline",
+  "geometry_ok": true,
+  "interval": [
+    0,
+    10000
+  ],
+  "kind": "opening",
+  "limits": [
+    0,
+    1000
+  ],
+  "opening_id": "opening",
+  "slot": "offline-slot",
+  "source": "training",
+  "supply_ok": true,
+  "version": "v1",
+  "request_id": "contact-normal-7"
+}

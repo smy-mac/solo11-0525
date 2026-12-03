@@ -1,0 +1,72 @@
+{
+  "kind": "anchor",
+  "opening_id": "opening",
+  "points": [
+    {
+      "height": [
+        5475,
+        5600
+      ],
+      "id": "L",
+      "stagger": [
+        10,
+        30
+      ]
+    },
+    {
+      "height": [
+        5475,
+        5600
+      ],
+      "id": "M",
+      "stagger": [
+        -30,
+        -10
+      ]
+    },
+    {
+      "height": [
+        5475,
+        5600
+      ],
+      "id": "R",
+      "stagger": [
+        10,
+        30
+      ]
+    }
+  ],
+  "rule_version": "r1",
+  "rules": {
+    "a": 3,
+    "multiplier": 2,
+    "n_per_kg": 10,
+    "t0": 15000,
+    "tension": [
+      15000,
+      16500
+    ],
+    "tolerance": 5,
+    "travel": [
+      350,
+      500
+    ],
+    "x0": 420
+  },
+  "section": "anchor",
+  "source": "training",
+  "spans": [
+    {
+      "id": "span",
+      "left": "L",
+      "middle": "M",
+      "right": "R",
+      "sag": [
+        10,
+        30
+      ]
+    }
+  ],
+  "version": "v1",
+  "request_id": "geometry-normal-1"
+}
