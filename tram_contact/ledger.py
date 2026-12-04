@@ -6,8 +6,11 @@ from .values import Denied, Invalid, dumps, ident, loads, obj, require, seconds
 
 TABLES = '''anchor_sections wire_points counterweight_receipts geometry_assessments geometry_versions
 supply_sections supply_versions rectifier_states current_slots charge_batches slot_redemptions
+location_tables
 pantographs strips wire_wear_cells materials opening_conditions contact_passes strip_entries
 wire_entries journeys contact_plans incidents coefficient_receipts'''.split()
+
+SCHEMA_VERSION = 2
 
 
 def connect(path, readonly=False):
@@ -17,9 +20,7 @@ def connect(path, readonly=False):
 
 def initialize(db):
     version = db.execute('PRAGMA user_version').fetchone()[0]
-    if version == 1:
-        return
-    if version:
+    if version > SCHEMA_VERSION:
         raise sqlite3.DatabaseError('unsupported_schema')
     schema = '''CREATE TABLE IF NOT EXISTS requests (
         seq INTEGER PRIMARY KEY, request_id TEXT UNIQUE NOT NULL, area TEXT NOT NULL,
@@ -31,7 +32,8 @@ def initialize(db):
         schema += f'''CREATE TABLE IF NOT EXISTS {table} (
             id TEXT NOT NULL, seq INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(id, seq));
             CREATE INDEX IF NOT EXISTS {table}_seq ON {table}(seq);'''
-    db.executescript('BEGIN IMMEDIATE;' + schema + 'PRAGMA user_version=1; COMMIT;')
+    # Version 1 databases predate location_tables; CREATE TABLE IF NOT EXISTS adds it in place.
+    db.executescript('BEGIN IMMEDIATE;' + schema + f'PRAGMA user_version={SCHEMA_VERSION}; COMMIT;')
 
 
 class Book:

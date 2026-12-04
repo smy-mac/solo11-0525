@@ -4,13 +4,14 @@ import sys
 from contextlib import closing
 from pathlib import Path
 
-from . import geometry, ledger
+from . import geometry, ledger, supply
 from .fixtures import NAMES, run_demo, run_fixture
 from .values import Denied, Invalid, dumps, ident, loads, seconds
 
 GROUPS = {
     'geometry': ('anchor_sections', 'geometry_versions', 'wire_points', 'counterweight_receipts', 'geometry_assessments'),
-    'supply': ('supply_sections', 'supply_versions', 'rectifier_states', 'current_slots', 'charge_batches', 'slot_redemptions'),
+    'supply': ('supply_sections', 'supply_versions', 'rectifier_states', 'current_slots', 'charge_batches', 'slot_redemptions',
+               'location_tables'),
     'contact': ('pantographs', 'strips', 'wire_wear_cells', 'materials', 'opening_conditions', 'contact_passes',
                 'strip_entries', 'wire_entries', 'journeys', 'contact_plans', 'incidents', 'coefficient_receipts'),
 }
@@ -75,6 +76,17 @@ def query(db, args):
         result = {table: [r for r in records if matches(table, r)] for table, records in rows.items()}
         if args.mode == 'geometry':
             result['current'] = [geometry.current(book, r['id']) for r in result['anchor_sections']]
+        if args.mode == 'supply':
+            result['location_views'] = [supply.location_view(book, row) for row in result['location_tables']]
+            located_slots = {row['slot'] for row in result['location_tables']}
+            slot_filter = filters.get('slot')
+            result['location_pass_windows'] = [
+                dict(pass_id=passed['id'], bow=passed.get('bow'), slot=passed.get('slot'),
+                     window=passed['interval'], judgment=passed['context'].get('location'))
+                for passed in book.rows('contact_passes')
+                if passed.get('slot') in located_slots and passed.get('context', {}).get('location')
+                and (slot_filter is None or passed.get('slot') == slot_filter)
+                and (key is None or key in (passed['id'], passed.get('bow'), passed.get('slot')))]
         response_rows = []
         for request_id, payload, receipt in db.execute('SELECT request_id,payload,receipt FROM requests WHERE area=? AND seq<=? ORDER BY seq', (args.mode, seq)):
             response = loads(receipt)

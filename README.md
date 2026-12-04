@@ -55,10 +55,25 @@ done
 |execute `charge`（实作）|`batch,sections,valid,amount`，`amount` 为正 A·s，`valid` 起点不早于实作秒|
 |register `slot` 和 execute `recheck`|`slot,section,interval,version,d,b,h`，可选 `batch`。电流均为非负 A，正 `h` 需要有效批次|
 |execute `settle`（实作）|`slot,version,d,b,outage`，可选整数秒 `cut`。`outage` 为布尔值，证据时刻等于切点或原终点|
+|execute `locate`（实作，别名 `location`/`locator`）|`slot,seconds,readings`。定位表只收一次，仅用于已结且留存整流器参数的实结槽，实结窗口至多八秒|
 
 `limits` 为里程 m 的边界。`cells` 列出本段供电的单元，`boundaries` 各项为 `other,point,bridge`，`bridge` 为布尔值。`rectifiers` 和 `available` 是 ID 列表。`combinations` 各项为 `rectifiers,u0,resistance,rated,voltage`，依次给出整流器组合、基准 V、电阻 mΩ、额定 A、电压闭区间 V。
 
 已结槽保留实际占用区间和旧参数；计划槽可能因状态改变待重核。已发生前缀可在变化点结算，未发生区间关闭后可另开新槽。H 覆盖量用 `H×秒数` 检查，实际核销 `max(0,min(B,D+H)-D)×秒数`。断供槽的电压和受纳量为空。
+
+### 逐秒定位表 `supply execute locate`
+
+供电班晚到的回馈表按实结窗口 `[start,cut)` 的整数秒位登记（半开区间，秒位为左端点；也接受从窗口起点开始的 0 基序号）：
+
+- `seconds` 为每个实结秒位一条准确定位的牵引电流：`{"second": 秒位, "d": 电流 A}`，恰好覆盖全部秒位，不重不漏。
+- `readings` 为每条具名回馈读数：`{"id": 具名身份, "b": 读数 A, "positions": [可能秒位, ...]}`。`id` 唯一，`positions` 为非空整数秒位集合且落在实结窗口内；读数相同也各有身份。读数条数等于秒数，报送时枚举所有“每秒恰用一条 B、每条 B 只用一次”的排法。
+- 两份积分必须精确相等：`Σ 逐秒 D = 原实报 D × 实结秒数`，`Σ 各 B 读数 = 原实报 B × 实结秒数`。
+- 还必须存在至少一种整槽排法，使逐秒按原公式（留存的整流器参数与槽上固定 H，每秒时长 1 s）算出的核销量合计恰等于原槽实际核销量；否则以 `location_redemption_mismatch` 拒绝，回执 `details` 给出 `required` 与全部可能合计 `totals`。积分相符但总账对不回的表同样拒收。
+- 未结槽（`location_slot_not_settled`）、断供/无参数槽（`location_slot_without_parameters`）、秒位落入未走完尾段（`location_tail_not_settled`）或窗口超过八秒（`location_window_unsupported`）均拒收。一个槽只收一份有效表，重复报送以新键办理返回 `location_exists`；收表只登记证据，不重结槽、不再次扣额度。
+
+收表后，实际经过（`contact execute pass/abnormal/...` 的实绩路径）对片段的时间窗口分别判定电流与电压。日常判法选用**整槽核销约束下的联合排法判定**：只把满足原核销量等式的排法视为证据相容；某限值在全部相容排法的窗口秒上都触发才确认 `violation`，全部都不触发才确认 `qualified`，否则结论为 `pending`（待定位，不产生硬越限原因，经过与磨耗仍正常入账）。判定结果挂在经过回执 `result.piece.context.location`，含所用定位表、受判窗口、各限值结论、相容排法配对证据（`verdicts.*.witness`）、相容排法的逐秒界限 `bounds`，以及不受总账约束的逐秒保守界限 `conservative`（旧的界限判法对照）和被总账排除的危险配对 `excluded_pairings`。未收表的槽与所有预核（`plan/recheck`）继续使用整槽结论与原供电资格。
+
+查询入口：`supply query --slot <槽>` 的 `entities.location_tables` 给出定位表，`entities.location_views` 给出整槽排法核对，`entities.location_pass_windows` 汇总该槽已判经过的窗口结论；`contact query --id <pass_id>` 可查看单笔经过的完整 `context.location` 证据。
 
 ## 受流 `contact`
 

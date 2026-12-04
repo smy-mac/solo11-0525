@@ -43,10 +43,23 @@ def power(book, cell, piece, actual):
     assessment = slot['actual_assessment'] if settled else slot['assessment']
     edge = boundary(book, cell, piece)
     reasons = list(assessment['reasons'])
+    location = None
+    if actual and settled:
+        table = book.get('location_tables', slot_id, True)
+        if table is not None:
+            # 收表后，电流/电压改按经过窗口在整槽相容排法上联合判定；
+            # 待定位只记录结论，不产生硬越限原因。未收表的槽仍用整槽结论。
+            location = supply.assess_window(slot, table, piece['interval'])
+            reasons = [code for code in reasons if code not in supply.LIMIT_CODES]
+            reasons.extend(code for code in supply.LIMIT_CODES
+                           if location['verdicts'][code]['verdict'] == 'violation')
     if not geo['qualified']:
         reasons.append('geometry_unqualified')
     if edge and edge['blocked']:
         reasons.append('isolated_bridge')
     if not actual and not settled and slot['state']['reason'] == 'ok':
         supply.capacity(book, slot, slot['interval'])
-    return dict(geometry=geo, slot=slot, reasons=reasons, boundary=edge, topology=config)
+    context = dict(geometry=geo, slot=slot, reasons=reasons, boundary=edge, topology=config)
+    if location is not None:
+        context['location'] = location
+    return context
