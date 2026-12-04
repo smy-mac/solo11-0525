@@ -7,7 +7,7 @@ from .values import Denied, Invalid, dumps, ident, loads, obj, require, seconds
 TABLES = '''anchor_sections wire_points counterweight_receipts geometry_assessments geometry_versions
 supply_sections supply_versions rectifier_states current_slots charge_batches slot_redemptions
 pantographs strips wire_wear_cells materials opening_conditions contact_passes strip_entries
-wire_entries journeys contact_plans incidents coefficient_receipts'''.split()
+wire_entries journeys contact_plans incidents coefficient_receipts candidate_trips'''.split()
 
 
 def connect(path, readonly=False):

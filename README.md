@@ -71,9 +71,18 @@ done
 |register `opening`|`condition,version,cell,cell_version,slot,limits,interval,geometry_ok,supply_ok,source,opening_id`，两个资格字段是布尔值|
 |execute `install`、`uninstall`（实作）|`bow,strip,version`，版本为滑板版|
 |execute `plan`、`recheck`、`resume`|`plan,journey,bow,direction,pieces`。重核输入只列待执行片段，续行沿原方向自实到点至原目标|
-|execute `pass`、`abnormal`、`interrupt`、`incident`（实作）|展开单片字段，另加 `pass_id,bow,strip,strip_version,bow_sequence,wire_sequence,direction,distance,force,arcs`，可选成对的 `plan,journey`|
+|execute `trip`、`trip_recheck`|`journey,bow,direction,start,end,deadline,candidates`。候选片段申请，`candidates` 为具名片段列表，每片在普通片段字段外加非负整数预算弧次 `arcs`；复核须回传同一申请。行程只接线路供电槽，候选不得带 `condition` 或 `touch`|
+|execute `pass`、`abnormal`、`interrupt`、`incident`（实作）|展开单片字段，另加 `pass_id,bow,strip,strip_version,bow_sequence,wire_sequence,direction,distance,force,arcs`，可选成对的 `plan,journey`；挂候选行程时给 `trip,candidate`（仅 `pass` 受理）|
 |execute `supplement`（实作）|`pass_id,version`，提供 `strip` 或 `wire` 中至少一项，每项为 `per_m,per_arc`|
 
 片段字段为 `cell,cell_version,start,end,interval,speed,slot`，可选 `touch`（同触的邻段）或 `condition`（独立条件 ID）。计划 `pieces` 为有序片段列表。方向取 `forward` 或 `reverse`，起讫里程、距离和里程边界用 m。速度是正 mm/s，力用 N，弧次为非负整数。两个实作序号分别自弓和导线期初游标加一。槽引用必须覆盖片段并对应主导线单元。一个片段只对一个主单元记磨耗。
 
 `initial`、`minimum` 是 µm，`mg_per_um` 为正。材料 `speed` 和每个速度带的 `speed` 是速度区间。每个带均给 `per_m`（mg/m）和 `per_arc`（mg/弧），可选 `force` 闭区间。速度带须连续覆盖，左闭右开，末带含右端。力表缺行时预核给出 `force_unknown`，有效实绩仍可入磨耗。超材料速度域的实绩可用 `abnormal` 保留，补量回执针对具名经过一次核销。中断只登记已走距离和实际时间、弧次。事故回执关联双侧状态和原经过，卸装分别提交且导线账连续累计。
+
+### 候选片段行程
+
+调度入口采用一套固定优先办法，申请人无需选择计算模式：先找出所有能从起点按方向首尾接续、时段不重叠、在 `deadline` 前到达终点、且逐片通过现有联合预核（供电槽覆盖、几何、速度带、力表）与预算磨耗门的完整方案，再在这些方案中签发**到达终点时刻最早**的一条；同时刻按候选名序列的字典序决胜。该办法保住的运营利益是正点与区段通行能力——尽早清空接触网区段、保住时刻表接续；磨耗下限对每条方案都是硬门槛，滑板是可随车更换的消耗品，因此不会为局部省磨耗而牺牲唯一可走完全程的路线。任何单凭最早到达中间里程或单项资产最省就淘汰前程的做法都被禁止。
+
+预算弧次只是预测，按候选速度分别取滑板和导线材料档，以端点距离和预算弧次算 `距离×per_m + 弧次×per_arc`，再按各自 `mg_per_um` 精确（分数）扣残厚；查不到材料速度档按不合格处理，绝不按零磨耗放行。同一导线单元被同行程的几片经过时始终共用同一份余额累计，预测残厚恰好抵到下限可以签。一张行程只使用签发时在弓上的滑板，途中换弓将使后续实绩无法挂该行程。
+
+行程状态为 `active`、`review` 或 `completed`。实绩仍按原实绩规则以实报弧次入滑板和导线两本磨耗账；每笔受理后，系统从实际到达里程和秒数起，按最新残厚和仍有资格的原候选重算余程并写入 `history`。找不到可走完的接法时行程转 `review`，余程暂停授权，任何后续实绩被拒；外部供电变化后用 `trip_recheck` 复核，只有结算实际窗口仍完整覆盖片段时段的候选能重新接上。已受理事实重放返回原回执，不重复扣磨耗、不推进游标。`contact query --journey` 可查签发片段、逐片预测残厚（`proofs.predictions` 的 `margin`）、当前余程（`remainder`）和每次重算的历史（`history`）。

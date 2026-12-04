@@ -3,7 +3,7 @@ from fractions import Fraction
 from . import coordination
 from .geometry import OPENING, nonnegative, positive
 from .supply import interval
-from .values import Invalid, array, boolean, ident, inside, pair, parse_fields, require, seconds
+from .values import Denied, Invalid, array, boolean, ident, inside, pair, parse_fields, require, seconds
 
 
 def band(value):
@@ -83,6 +83,18 @@ OPTIONS = dict(touch=ident, condition=ident)
 
 def piece_input(value):
     return parse_fields(value, PIECE, OPTIONS)
+
+
+# Fixed dispatch policy: among every route that can complete the whole trip within
+# all gates, issue the one reaching the target earliest. This protects timetable
+# punctuality and section clearance; wear limits stay hard gates on every route.
+TRIP_PRIORITY = 'earliest_arrival'
+
+
+def candidate_input(value):
+    # Candidates only use line supply slots: offline opening conditions and bridge
+    # touches are deliberately absent, so parse_fields rejects those keys.
+    return parse_fields(value, dict(name=ident, arcs=seconds, **PIECE))
 
 
 def speed_band(asset, speed):
@@ -203,6 +215,210 @@ def advance(book, plan_row, trip, piece):
     book.put('journeys', trip['id'], dict(trip, position=piece['end'], status=status, last_pass=piece['id']))
 
 
+def budget_loss(asset, candidate):
+    """Predicted mg loss from endpoint distance and budget arcs at candidate speed."""
+    band = speed_band(asset, candidate['speed'])
+    if not band:
+        return None, None
+    distance = abs(candidate['end'] - candidate['start'])
+    return band, distance * band['per_m'] + candidate['arcs'] * band['per_arc']
+
+
+def evaluate_candidate(book, candidate, travel, strip, balances, time_floor):
+    """Run the existing joint precheck plus the budgeted wear gates for one piece.
+
+    balances maps every already-touched wear asset id to its predicted total loss;
+    the same wire cell therefore keeps one shared balance across several pieces.
+    Returns (reasons, predictions); an entry with reasons can never be issued.
+    """
+    reasons = []
+    if candidate['interval'][0] < time_floor:
+        reasons.append('contact_time_order')
+    cell = None
+    try:
+        cell = cell_for(book, candidate, travel)
+        if candidate['interval'][0] < cell['last_time']:
+            reasons.append('contact_time_order')
+        context = coordination.power(book, cell, candidate, False)
+        reasons.extend(asset_checks(strip, cell, candidate['speed']) + context['reasons'])
+    except Denied as exc:
+        reasons.append(exc.reason)
+        context = None
+    predictions = []
+    for kind, asset in (('strip', strip), ('wire', cell)):
+        if asset is None:
+            continue
+        band, loss = budget_loss(asset, candidate)
+        if not band:
+            reasons.append(kind + '_speed_unknown')
+            continue
+        if kind == 'strip' and 'force' not in band:
+            reasons.append('force_unknown')
+        total = balances.get(asset['id'], asset['loss']) + loss
+        residual = asset['initial'] - total / asset['mg_per_um']
+        # Exactly touching the minimum residual is still signable.
+        if residual < asset['minimum']:
+            reasons.append(kind + '_below_minimum_budget')
+        predictions.append(dict(asset=asset['id'], kind=kind, loss=loss, total=total,
+                                residual=residual, margin=residual - asset['minimum']))
+    return reasons, predictions, cell, context
+
+
+def solve_route(book, data, strip, position, time_floor, balances):
+    """Depth-first search for every chain that walks the full line by direction.
+
+    Feasibility of the whole journey is settled before the fixed earliest-arrival
+    policy picks a route; a locally early or locally cheap piece is never used to
+    prune a prefix on its own, since that could discard the only completing chain.
+    """
+    travel, target, deadline = data['direction'], data['end'], data['deadline']
+    candidates = data['candidates']
+
+    def walks_along(left, right):
+        return right > left if travel == 'forward' else right < left
+
+    best = None
+    limit = len(candidates)
+
+    def extend(point, clock, used, balances, chain):
+        if len(chain) > limit:
+            return
+        for candidate in candidates:
+            if candidate['name'] in used or candidate['start'] != point:
+                continue
+            if not walks_along(candidate['start'], candidate['end']) or candidate['interval'][0] < clock:
+                continue
+            reasons, predictions, cell, context = evaluate_candidate(book, candidate, travel, strip, balances, clock)
+            if reasons:
+                continue
+            next_balances = dict(balances)
+            for prediction in predictions:
+                next_balances[prediction['asset']] = prediction['total']
+            next_chain = chain + [dict(candidate=candidate, cell=cell['id'] if cell else None,
+                                       context=context, predictions=predictions)]
+            if candidate['end'] == target:
+                if candidate['interval'][1] <= deadline:
+                    route = (candidate['interval'][1], tuple(step['candidate']['name'] for step in next_chain), next_chain)
+                    nonlocal best
+                    if best is None or route[:2] < best[:2]:
+                        best = route
+                continue
+            if walks_along(candidate['end'], target):
+                extend(candidate['end'], candidate['interval'][1],
+                       used | {candidate['name']}, next_balances, next_chain)
+
+    extend(position, time_floor, frozenset(), balances, [])
+    return best
+
+
+def trip_base(data):
+    return dict(journey=data['journey'], bow=data['bow'], direction=data['direction'],
+                start=data['start'], end=data['end'], deadline=data['deadline'], candidates=data['candidates'])
+
+
+def trip_record(book, row_id, data, strip, route, status, position, clock, balances, history, reason):
+    return book.put('candidate_trips', row_id, dict(
+        id=row_id, journey=data['journey'], bow=data['bow'], strip=strip['id'], direction=data['direction'],
+        start=data['start'], target=data['end'], deadline=data['deadline'],
+        candidates=data['candidates'], status=status, position=position, clock=clock,
+        selected=[step['candidate']['name'] for step in route] if route else [],
+        remainder=[step['candidate']['name'] for step in route] if route else [],
+        pieces=[step['candidate'] for step in route] if route else [],
+        proofs=[dict(piece=step['candidate'], cell=step['cell'], context=step['context'],
+                     predictions=step['predictions']) for step in route] if route else [],
+        balances=balances, history=history, priority=TRIP_PRIORITY, last_reason=reason))
+
+
+def trip_issue(book, data, evidence):
+    bow = book.get('pantographs', data['bow'])
+    require(bow['strip'], 'bow_empty')
+    require(book.get('candidate_trips', data['journey'], True) is None, 'journey_already_registered')
+    strip = book.get('strips', bow['strip'])
+    names = [c['name'] for c in data['candidates']]
+    require(len(names) == len(set(names)), 'duplicate_id')
+    if data['direction'] == 'forward':
+        require(data['start'] < data['end'], 'contact_direction_mismatch')
+    else:
+        require(data['start'] > data['end'], 'contact_direction_mismatch')
+    route = solve_route(book, data, strip, data['start'], bow['last_time'], {})
+    require(route is not None, 'trip_no_feasible_route')
+    arrival, key, chain = route
+    history = [dict(seq=book.seq, event='issued', at=data['start'], clock=bow['last_time'],
+                    remainder=[step['candidate']['name'] for step in chain], reason='issued')]
+    record = trip_record(book, data['journey'], data, strip, chain, 'active', data['start'],
+                         bow['last_time'], {}, history, 'issued')
+    return dict(trip=record, priority=TRIP_PRIORITY, arrival=arrival, route_key=list(key))
+
+
+def trip_recheck(book, data, evidence):
+    record = book.get('candidate_trips', data['journey'])
+    require(record['bow'] == data['bow'] and record['direction'] == data['direction']
+            and record['start'] == data['start'] and record['target'] == data['end']
+            and record['deadline'] == data['deadline'], 'invalid_trip_recheck')
+    require(record['candidates'] == data['candidates'], 'trip_candidate_mismatch')
+    require(record['status'] in ('active', 'review'), 'trip_closed')
+    bow = book.get('pantographs', data['bow'])
+    require(bow['strip'] == record['strip'], 'plan_strip_changed')
+    strip = book.get('strips', record['strip'])
+    balances = dict(record['balances'])
+    route = solve_route(book, trip_base(data), strip, record['position'], record['clock'], balances)
+    history = record['history'] + [dict(seq=book.seq, event='recheck', at=record['position'],
+                                        clock=record['clock'],
+                                        remainder=[step['candidate']['name'] for step in route[2]] if route else [],
+                                        reason='route_available' if route else 'no_feasible_route')]
+    status = 'active' if route else 'review'
+    refreshed = trip_record(book, record['id'], data, strip, route[2] if route else None, status,
+                            record['position'], record['clock'], balances, history,
+                            'route_available' if route else 'no_feasible_route')
+    return dict(trip=refreshed, priority=TRIP_PRIORITY,
+                route_key=list(route[1]) if route else [], feasible=route is not None)
+
+
+def trip_pass(book, data, bow):
+    """Authorize a physical passage against the live remainder of a candidate trip."""
+    require('plan' not in data, 'plan_identity_mismatch')
+    record = book.get('candidate_trips', data['trip'])
+    if record['status'] != 'active':
+        require(False, 'trip_remainder_paused' if record['status'] == 'review' else 'trip_closed')
+    require(record['bow'] == bow['id'] and record['direction'] == data['direction']
+            and record['strip'] == bow['strip'], 'plan_identity_mismatch')
+    require(data.get('journey', record['id']) == record['id'], 'plan_identity_mismatch')
+    require(bool(record['remainder']), 'trip_closed')
+    expected = record['pieces'][0]
+    require(data.get('candidate') == expected['name'], 'trip_candidate_mismatch')
+    for field in ('cell', 'cell_version', 'slot', 'start', 'end', 'interval', 'speed'):
+        require(data.get(field) == expected[field], 'plan_piece_mismatch', field=field)
+    return record, expected
+
+
+def advance_trip(book, record, piece):
+    """After a real passage posts: book actual wear, then recompute the remainder."""
+    strip = book.get('strips', record['strip'])
+    cell = book.get('wire_wear_cells', piece['cell'])
+    # Actual ledger totals are the single source of truth after a passage, including
+    # the shared balance of one wire cell touched by several consecutive pieces.
+    balances = dict(record['balances'])
+    balances[strip['id']] = strip['loss']
+    balances[cell['id']] = cell['loss']
+    position, clock = piece['end'], piece['interval'][1]
+    data = dict(journey=record['id'], bow=record['bow'], direction=record['direction'],
+                start=record['start'], end=record['target'], deadline=record['deadline'],
+                candidates=record['candidates'])
+    if position == record['target']:
+        history = record['history'] + [dict(seq=book.seq, event='completed', at=position, clock=clock,
+                                            remainder=[], reason='completed', pass_id=piece['id'])]
+        return trip_record(book, record['id'], data, strip, None, 'completed', position, clock,
+                           balances, history, 'completed')
+    route = solve_route(book, data, strip, position, clock, balances)
+    history = record['history'] + [dict(seq=book.seq, event='actual' if route else 'review', at=position, clock=clock,
+                                        remainder=[step['candidate']['name'] for step in route[2]] if route else [],
+                                        reason='actual_posted' if route else 'no_feasible_route',
+                                        pass_id=piece['id'])]
+    return trip_record(book, record['id'], data, strip, route[2] if route else None,
+                       'active' if route else 'review', position, clock, balances, history,
+                       'actual_posted' if route else 'no_feasible_route')
+
+
 def passage(book, data, evidence):
     key = data['pass_id']
     bow = book.get('pantographs', data['bow'])
@@ -216,7 +432,13 @@ def passage(book, data, evidence):
             and data['interval'][0] >= bow['mounting']['time'], 'contact_time_order')
     require(data['bow_sequence'] == bow['cursor'] + 1 and data['wire_sequence'] == cell['cursor'] + 1,
             'sequence_gap', bow_next=bow['cursor'] + 1, wire_next=cell['cursor'] + 1)
-    plan_row, trip = planned_pass(book, data, bow)
+    trip_row = None
+    if 'trip' in data:
+        require(data['mode'] == 'normal', 'abnormal_evidence_required')
+        trip_row, _expected = trip_pass(book, data, bow)
+        plan_row, trip = None, None
+    else:
+        plan_row, trip = planned_pass(book, data, bow)
     context = coordination.power(book, cell, data, True)
     edge = context['boundary']
     require((data['mode'] == 'incident') == bool(edge and edge['blocked']), 'incident_evidence_required')
@@ -238,9 +460,11 @@ def passage(book, data, evidence):
     if data['mode'] == 'incident':
         book.add('incidents', key, dict(pass_id=key, bow=bow['id'], boundary=edge, evidence=evidence))
     advance(book, plan_row, trip, piece)
+    trip_after = advance_trip(book, trip_row, piece) if trip_row else None
     return dict(piece=piece, strip=item, wire=cell,
                 strip_entry=book.get('strip_entries', str(evidence['fact_id']), True),
-                wire_entry=book.get('wire_entries', str(evidence['fact_id']), True))
+                wire_entry=book.get('wire_entries', str(evidence['fact_id']), True),
+                trip=trip_after)
 
 
 def supplement(book, data, evidence):
@@ -263,10 +487,14 @@ def supplement(book, data, evidence):
 
 PLAN = lambda x: parse_fields(x, dict(plan=ident, journey=ident, bow=ident, direction=direction,
                                       pieces=lambda y: array(y, piece_input, 1)))
+TRIP = lambda x: parse_fields(x, dict(journey=ident, bow=ident, direction=direction, start=nonnegative,
+                                      end=nonnegative, deadline=seconds,
+                                      candidates=lambda y: array(y, candidate_input, 1)))
 MOUNT = lambda x: parse_fields(x, dict(bow=ident, strip=ident, version=ident))
 PASS = lambda x: parse_fields(x, dict(**PIECE, pass_id=ident, bow=ident, strip=ident, strip_version=ident,
                                       bow_sequence=seconds, wire_sequence=seconds, direction=direction,
-                                      distance=positive, force=nonnegative, arcs=seconds), dict(**OPTIONS, plan=ident, journey=ident))
+                                      distance=positive, force=nonnegative, arcs=seconds),
+                              dict(**OPTIONS, plan=ident, journey=ident, trip=ident, candidate=ident))
 COEFFICIENT = lambda x: parse_fields(x, dict(per_m=nonnegative, per_arc=nonnegative))
 ACTIONS = {
     ('register', 'material'): (material, material_input, False),
@@ -282,6 +510,8 @@ ACTIONS = {
     ('execute', 'plan'): (plan, PLAN, False),
     ('execute', 'resume'): (lambda b, d, e: plan(b, d, e, 'resume'), PLAN, False),
     ('execute', 'recheck'): (lambda b, d, e: plan(b, d, e, 'recheck'), PLAN, False),
+    ('execute', 'trip'): (trip_issue, TRIP, False),
+    ('execute', 'trip_recheck'): (trip_recheck, TRIP, False),
     ('execute', 'supplement'): (supplement, lambda x: parse_fields(x, dict(pass_id=ident, version=ident),
                                                                   dict(strip=COEFFICIENT, wire=COEFFICIENT)), True),
 }
