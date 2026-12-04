@@ -42,8 +42,18 @@ done
 |execute `counterweight`（实作）|`section,version,temperature,position,mass`。温度 m°C、滑轮实位 mm、正质量 mg|
 |execute `survey`（实作）|`section,version,measurements`。每项为 `id,height,stagger`，顺序与当前实物版的点表一致，高度及带符号拉出值单位 mm|
 |execute `adjust`（实作）|`section,previous,version,rule_version,rules,points,spans,compensation_changed`。`previous` 为现行版，布尔字段表示补偿组件已变更|
+|execute `work_order`|`section,order,expected,next_version,max_moves,options,anticipation`。非实作签单。`options` 各项为 `point,changes`，`changes` 是该点允许的有限个有符号高度改变量（mm，不含零）；`anticipation` 可选，各项为 `point,shift` 区间且区间须含零，表示开工前该点读数相对起算测轮的可能变化范围|
+|execute `work_adjust`（实作）|`section,order,version`。凭已签作业单调线并发布新版|
 
 `rules` 字段为 `t0,x0,a,travel,tolerance,n_per_kg,multiplier,tension`。`a` 为非负 mm/°C，参考实位、行程和容差单位 mm，张力闭区间单位 N。`points` 各项为 `id,height,stagger`，后两者为闭区间。`spans` 各项为 `id,left,middle,right,sag`，弛度单位 mm。相邻跨共享唯一端点，点表按跨度顺序列出。触行程端点得到 `exhausted`，张力和几何检查各自保留判据。调线后新几何需完整复测，涉及补偿组件或其规则版本变化时需新配重观测。
+
+### 垂向垫片作业单
+
+`work_order` 只在既有布局内办垂向调整：点位、拉出值限界、跨度和补偿规则全部沿用 `expected` 现行实物版，不接受布局变更。起算依据是现行实物版最新一份完整几何测轮，即使该测轮因几何超限不合格也可用于计算。每个可调点至多取一个改变量，未动点为零；拉出实测值不随垂向调整改变。所有点位高度、拉出值和各跨预测弛度都用与 `survey` 相同的精确判据核定，相邻跨的共用点只有一个最终高度。枚举超出 `max_moves` 或在起算测轮上不合格的组合不入选；全部组合都不合格时拒签 `work_order_no_solution`，且不写入作业单，原测轮和实物版保持不变。
+
+签发原则在同一办理入口内固定，回执的 `policy`、`rationale` 和 `candidates` 可回查选择过程：申请带 `anticipation` 时，先选在全部预估读数角点（含名义零点）下都合格的方案（`anticipation_robust`，即为开工读数变化保留弛度余量的签法），再按动点数、点位与改变量的确定次序决胜；没有任何方案通过角点评估，或申请未注明预估范围时，按最少动点签发（`fewest_moves`）。超出预估范围的开工实测仍照实入账，硬限界始终以当时实际读数裁决。签单成功只登记作业单，不发布实物版，也不使过车取得几何资格。
+
+`work_adjust` 在开工时把作业单已签定的改变量加到签单之后的最新一份完整测轮上，用同一组现行限界重新裁决，不重新求解方案：没有更新测轮拒 `work_order_start_survey_missing`，裁决超限拒 `work_order_start_rejected` 且作业单仍保持已签可查；现行实物版已被另一笔调线更换时拒 `work_order_version_replaced`。通过后才发布新版（限界区间与补偿规则沿用原版，最终高度记入作业单 `final_heights`），新版在拿到自身完整合格测轮前几何资格不恢复。作业单回执同时保存签单测轮 `basis_survey` 和开工测轮 `start_survey`，可与预测弛度、实际调线和恢复资格的测轮分别回查。
 
 ## 供电 `supply`
 

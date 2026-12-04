@@ -9,7 +9,8 @@ from .fixtures import NAMES, run_demo, run_fixture
 from .values import Denied, Invalid, dumps, ident, loads, seconds
 
 GROUPS = {
-    'geometry': ('anchor_sections', 'geometry_versions', 'wire_points', 'counterweight_receipts', 'geometry_assessments'),
+    'geometry': ('anchor_sections', 'geometry_versions', 'wire_points', 'counterweight_receipts',
+                 'geometry_assessments', 'geometry_work_orders'),
     'supply': ('supply_sections', 'supply_versions', 'rectifier_states', 'current_slots', 'charge_batches', 'slot_redemptions'),
     'contact': ('pantographs', 'strips', 'wire_wear_cells', 'materials', 'opening_conditions', 'contact_passes',
                 'strip_entries', 'wire_entries', 'journeys', 'contact_plans', 'incidents', 'coefficient_receipts'),
@@ -69,7 +70,8 @@ def query(db, args):
 
         def matches(table, row):
             data = identity(table, row)
-            names = ('id', 'bow', 'strip', 'cell', 'journey', 'section', 'slot', 'point_id', 'batch', 'material', 'pass_id')
+            names = ('id', 'bow', 'strip', 'cell', 'journey', 'section', 'slot', 'point_id',
+                     'batch', 'material', 'pass_id', 'order')
             return (key is None or any(data.get(name) == key for name in names)) and all(data.get(name) == v for name, v in filters.items())
 
         result = {table: [r for r in records if matches(table, r)] for table, records in rows.items()}
