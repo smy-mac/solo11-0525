@@ -7,7 +7,8 @@ from .values import Denied, Invalid, dumps, ident, loads, obj, require, seconds
 TABLES = '''anchor_sections wire_points counterweight_receipts geometry_assessments geometry_versions
 supply_sections supply_versions rectifier_states current_slots charge_batches slot_redemptions
 pantographs strips wire_wear_cells materials opening_conditions contact_passes strip_entries
-wire_entries journeys contact_plans incidents coefficient_receipts'''.split()
+wire_entries journeys contact_plans incidents coefficient_receipts
+bridge_permits bridge_actuals bridge_findings'''.split()
 
 
 def connect(path, readonly=False):
@@ -66,8 +67,8 @@ class Book:
 
 
 def submit(db, area, phase, payload):
-    from . import contact, geometry, supply
-    module = {'geometry': geometry, 'supply': supply, 'contact': contact}[area]
+    from . import contact, coordination, geometry, supply
+    module = {'geometry': geometry, 'supply': supply, 'contact': contact, 'coordination': coordination}[area]
     if type(payload) is not dict:
         raise Invalid('invalid_request')
     request = ident(payload.get('request_id'))
@@ -89,8 +90,14 @@ def submit(db, area, phase, payload):
     try:
         prior = db.execute('SELECT area,phase,payload,receipt FROM requests WHERE request_id=?', (request,)).fetchone()
         if prior:
+            current_seq = db.execute('SELECT coalesce(max(seq),0) FROM requests').fetchone()[0]
             db.rollback()
-            return loads(prior[3]) if prior[:3] == (area, phase, text) else dict(status='denied', reason='request_conflict')
+            if prior[:3] != (area, phase, text):
+                return dict(status='denied', reason='request_conflict')
+            receipt = loads(prior[3])
+            refresh = getattr(module, 'refresh_receipt', None)
+            # 刷新是当前快照的纯函数：审计重放到同一序号时结果一致，存储回执不变。
+            return refresh(Book(db, current_seq), receipt) if refresh else receipt
         seq = db.execute('SELECT coalesce(max(seq),0)+1 FROM requests').fetchone()[0]
         db.execute('SAVEPOINT action')
         try:

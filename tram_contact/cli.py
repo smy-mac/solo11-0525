@@ -13,8 +13,10 @@ GROUPS = {
     'supply': ('supply_sections', 'supply_versions', 'rectifier_states', 'current_slots', 'charge_batches', 'slot_redemptions'),
     'contact': ('pantographs', 'strips', 'wire_wear_cells', 'materials', 'opening_conditions', 'contact_passes',
                 'strip_entries', 'wire_entries', 'journeys', 'contact_plans', 'incidents', 'coefficient_receipts'),
+    'coordination': ('bridge_permits', 'bridge_actuals', 'bridge_findings'),
 }
-FILTERS = dict(geometry=('section',), supply=('section', 'slot'), contact=('bow', 'strip', 'cell', 'journey'))
+FILTERS = dict(geometry=('section',), supply=('section', 'slot'), contact=('bow', 'strip', 'cell', 'journey'),
+               coordination=('bow', 'section'))
 
 
 def parser():
@@ -65,14 +67,28 @@ def query(db, args):
                     data.setdefault(name, related[name])
             if table == 'strips':
                 data['bow'] = row['mounted']
+            if table in ('bridge_permits', 'bridge_actuals'):
+                data.setdefault('section', row.get('main'))
+            if table == 'bridge_findings':
+                data.setdefault('section', row.get('source'))
             return data
 
         def matches(table, row):
             data = identity(table, row)
-            names = ('id', 'bow', 'strip', 'cell', 'journey', 'section', 'slot', 'point_id', 'batch', 'material', 'pass_id')
-            return (key is None or any(data.get(name) == key for name in names)) and all(data.get(name) == v for name, v in filters.items())
+            names = ('id', 'permit', 'actual', 'bow', 'strip', 'cell', 'journey', 'section', 'slot',
+                     'point_id', 'batch', 'material', 'pass_id', 'source', 'isolated')
+            key_match = key is None or any(data.get(name) == key for name in names)
+            section_values = (data.get('main'), data.get('other'), data.get('source'),
+                              data.get('isolated'), data.get('section'))
+            filter_match = all(
+                (data.get(name) == v if name != 'section' else v in section_values)
+                for name, v in filters.items())
+            return key_match and filter_match
 
         result = {table: [r for r in records if matches(table, r)] for table, records in rows.items()}
+        # 串接认定只回当前仍成立的记录；被后续实报推翻的旧认定保留在账内供审计，不进查询视图。
+        if 'bridge_findings' in result:
+            result['bridge_findings'] = [r for r in result['bridge_findings'] if not r.get('obsolete')]
         if args.mode == 'geometry':
             result['current'] = [geometry.current(book, r['id']) for r in result['anchor_sections']]
         response_rows = []
