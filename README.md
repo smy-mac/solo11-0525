@@ -14,7 +14,7 @@ python3 -B -m tram_contact --db "$work/line.db" audit
 python3 -B -m unittest
 ```
 
-`fixture NAME` 在新库办理单一岗位场景。NAME 为 `geometry`、`supply`、`contact` 之一加 `-normal`、`-denied` 或 `-recovered`。演示和夹具输出每步的正式回执。各场景应使用各自的新库。`examples` 的三个目录保存对应正常夹具的办理文件，按文件名顺序即可逐笔执行。例如：
+`fixture NAME` 在新库办理单一岗位场景。NAME 为 `geometry`、`supply`、`contact` 之一加 `-normal`、`-denied` 或 `-recovered`。演示和夹具输出每步的正式回执。各场景应使用各自的新库。`examples` 的三个目录保存对应正常夹具的办理文件，按文件名顺序即可逐笔执行；`examples/supply-transfer` 另有跨段换接的完整中文示例。例如：
 
 ```sh
 for file in examples/contact-normal/*.json; do
@@ -55,8 +55,13 @@ done
 |execute `charge`（实作）|`batch,sections,valid,amount`，`amount` 为正 A·s，`valid` 起点不早于实作秒|
 |register `slot` 和 execute `recheck`|`slot,section,interval,version,d,b,h`，可选 `batch`。电流均为非负 A，正 `h` 需要有效批次|
 |execute `settle`（实作）|`slot,version,d,b,outage`，可选整数秒 `cut`。`outage` 为布尔值，证据时刻等于切点或原终点|
+|execute `transfer`（实作）|`valid,sections,retired`，可选 `failure` 和 `preference`。`sections` 每项为 `section,previous,version,rectifiers,combinations`；`failure` 为 `section,devices`；`preference` 取 `resilience`（默认）或 `stability`|
 
 `limits` 为里程 m 的边界。`cells` 列出本段供电的单元，`boundaries` 各项为 `other,point,bridge`，`bridge` 为布尔值。`rectifiers` 和 `available` 是 ID 列表。`combinations` 各项为 `rectifiers,u0,resistance,rated,voltage`，依次给出整流器组合、基准 V、电阻 mΩ、额定 A、电压闭区间 V。
+
+`transfer` 把设备归属和同一生效秒的新段配置一次落定。`retired` 中的设备退出后不得再分配；`sections` 的 `rectifiers` 是本节保留的归属清单，`combinations` 是本节可采用的单机或多机组合，所有组合的整流器须落在 `rectifiers` 内。整批要求同一生效秒、各段 `previous` 均为现行版，且各段归属互不重叠、恰覆盖退出后仍保留的全部已登记设备。受理时按落定后的归属，用候选组合重算切换秒及以后开始、H 为零的已预核计划槽；只有全部仍通过电流和电压检查才发布。这些槽以原编号和区间保持 `planned`，改挂新版本、新组合的新评估。各段新版本和同秒状态在同一实作内发布，旧提交仍看到原归属。同一 `valid` 之外的时窗、跨越切点的槽和 H 非零槽不受影响，按原规则待重核。
+
+可选 `failure` 给出希望核算的失机情形：该段失去 `devices` 后仍能供电的保留时窗。排序默认 `resilience`，先比该情形下丢失的时窗数，再比跨段移动的设备数、改动段数和归属字典序；`stability` 则先比移动设备数再比失机损失。相同输入在该顺序下稳定，选中的归属和组合可回查。渠道把 `transfer` 当作一次具名实作：以原 `request_id` 同文重报，或沿用原证据 `source/actual_id` 重报，都返回首份回执，不再重复换版。
 
 已结槽保留实际占用区间和旧参数；计划槽可能因状态改变待重核。已发生前缀可在变化点结算，未发生区间关闭后可另开新槽。H 覆盖量用 `H×秒数` 检查，实际核销 `max(0,min(B,D+H)-D)×秒数`。断供槽的电压和受纳量为空。
 

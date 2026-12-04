@@ -1,0 +1,14 @@
+{
+  "kind": "slot",
+  "request_id": "transfer-example-3",
+  "slot": "east-slot",
+  "section": "east",
+  "interval": [
+    30,
+    40
+  ],
+  "version": "v1",
+  "d": 80,
+  "b": 0,
+  "h": 0
+}

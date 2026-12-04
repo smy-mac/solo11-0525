@@ -1,0 +1,98 @@
+{
+  "kind": "transfer",
+  "request_id": "transfer-example-5",
+  "valid": 20,
+  "retired": [
+    "x"
+  ],
+  "sections": [
+    {
+      "section": "east",
+      "previous": "v1",
+      "version": "e2",
+      "rectifiers": [
+        "a",
+        "r"
+      ],
+      "combinations": [
+        {
+          "rectifiers": [
+            "a"
+          ],
+          "u0": 710,
+          "resistance": 50,
+          "rated": 80,
+          "voltage": [
+            "690",
+            710
+          ]
+        },
+        {
+          "rectifiers": [
+            "a",
+            "r"
+          ],
+          "u0": 710,
+          "resistance": 0,
+          "rated": 100,
+          "voltage": [
+            "690",
+            710
+          ]
+        },
+        {
+          "rectifiers": [
+            "r"
+          ],
+          "u0": 710,
+          "resistance": 0,
+          "rated": 100,
+          "voltage": [
+            "690",
+            710
+          ]
+        }
+      ]
+    },
+    {
+      "section": "west",
+      "previous": "v1",
+      "version": "w2",
+      "rectifiers": [
+        "b",
+        "r"
+      ],
+      "combinations": [
+        {
+          "rectifiers": [
+            "b"
+          ],
+          "u0": 710,
+          "resistance": 50,
+          "rated": 70,
+          "voltage": [
+            "690",
+            710
+          ]
+        },
+        {
+          "rectifiers": [
+            "r"
+          ],
+          "u0": 710,
+          "resistance": 0,
+          "rated": 100,
+          "voltage": [
+            "690",
+            710
+          ]
+        }
+      ]
+    }
+  ],
+  "evidence": {
+    "source": "training",
+    "actual_id": "transfer-example-5",
+    "time": 20
+  }
+}

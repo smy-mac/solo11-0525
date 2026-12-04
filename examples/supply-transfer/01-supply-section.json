@@ -1,0 +1,65 @@
+{
+  "kind": "section",
+  "request_id": "transfer-example-1",
+  "section": "east",
+  "version": "v1",
+  "limits": [
+    0,
+    1000
+  ],
+  "cells": [
+    "wire"
+  ],
+  "rectifiers": [
+    "a",
+    "r"
+  ],
+  "boundaries": [
+    {
+      "other": "west",
+      "point": 1000,
+      "bridge": true
+    }
+  ],
+  "combinations": [
+    {
+      "rectifiers": [
+        "a"
+      ],
+      "u0": 700,
+      "resistance": 50,
+      "rated": 70,
+      "voltage": [
+        "690",
+        710
+      ]
+    },
+    {
+      "rectifiers": [
+        "a",
+        "r"
+      ],
+      "u0": 700,
+      "resistance": 0,
+      "rated": 100,
+      "voltage": [
+        "690",
+        710
+      ]
+    },
+    {
+      "rectifiers": [
+        "r"
+      ],
+      "u0": 700,
+      "resistance": 0,
+      "rated": 100,
+      "voltage": [
+        "690",
+        710
+      ]
+    }
+  ],
+  "source": "training",
+  "opening_id": "opening"
+}

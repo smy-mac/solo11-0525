@@ -1,3 +1,5 @@
+from itertools import product
+
 from .geometry import OPENING, nonnegative, positive
 from .values import Invalid, array, boolean, ident, inside, num, pair, parse_fields, require, seconds
 
@@ -94,11 +96,11 @@ def revise(book, data, evidence):
     return result
 
 
-def write_state(book, config, available, isolated, time, evidence):
+def write_state(book, config, available, isolated, time, evidence, key=None):
     require(set(available) <= set(config['rectifiers']), 'invalid_rectifier_owner')
     combo = next((r for r in config['combinations'] if r['rectifiers'] == available), None)
     reason = 'isolated' if isolated else 'no_supply' if not available else 'unknown_combination' if combo is None else 'ok'
-    return book.add('rectifier_states', str(book.seq), dict(section=config['section'], version=config['version'],
+    return book.add('rectifier_states', key or str(book.seq), dict(section=config['section'], version=config['version'],
                     available=available, isolated=isolated, effective=time, evidence=evidence, parameters=combo, reason=reason))
 
 
@@ -214,6 +216,203 @@ def settle(book, data, evidence):
                     closed_remainder=[cut, end] if cut < end else None, remaining=remaining))
 
 
+def transfer_section(value):
+    data = parse_fields(value, dict(section=ident, previous=ident, version=ident,
+                                    rectifiers=unique_ids, combinations=lambda x: array(x, combination, 1)))
+    shapes = [tuple(row['rectifiers']) for row in data['combinations']]
+    require(all(shapes) and len(shapes) == len(set(shapes)), 'invalid_combination')
+    require(data['version'] != data['previous'], 'invalid_transfer_version')
+    require(all(not set(row['rectifiers']) - set(data['rectifiers']) for row in data['combinations']),
+            'invalid_combination')
+    return data
+
+
+def transfer_input(value):
+    data = parse_fields(value, dict(valid=seconds, sections=lambda x: array(x, transfer_section, 1),
+                                    retired=unique_ids),
+                        dict(failure=lambda x: parse_fields(x, dict(section=ident, devices=unique_ids)),
+                             preference=transfer_preference))
+    names = [s['section'] for s in data['sections']]
+    require(len(names) == len(set(names)), 'duplicate_section')
+    require(data.get('failure') is None or data['failure']['section'] in names, 'failure_section_unknown')
+    return data
+
+
+PREFERENCES = ('resilience', 'stability')
+
+
+def transfer_preference(value):
+    if value not in PREFERENCES:
+        raise Invalid('invalid_preference')
+    return value
+
+
+def transfer(book, data, evidence):
+    time = data['valid']
+    require(evidence['time'] == time, 'transfer_time_order')
+    requests = {s['section']: s for s in data['sections']}
+    names = sorted(requests)
+    retired = set(data['retired'])
+    for name in names:
+        change_guard(book, name, time)
+    current = {}
+    for name in names:
+        owner = book.get('supply_sections', name)
+        require(owner['version'] == requests[name]['previous'], 'stale_supply_version', section=name)
+        current[name] = config_at(book, name, time)
+        require(current[name]['version'] == requests[name]['previous'], 'stale_supply_version', section=name)
+    registered = set().union(*(set(row['rectifiers']) for row in current.values()))
+    require(retired <= registered, 'transfer_retired_unknown')
+    failure = data.get('failure')
+    if failure:
+        require(set(failure['devices']) <= registered, 'failure_device_unknown')
+    for name in names:
+        require(not set(requests[name]['rectifiers']) & retired, 'transfer_retired_assigned', section=name)
+        require(set(requests[name]['rectifiers']) <= registered, 'transfer_rectifier_unknown', section=name)
+    retained = sorted(registered - retired)
+    boundary_guard(book, current, names)
+    for device in retained:
+        require(any(device in requests[name]['rectifiers'] for name in names),
+                'transfer_placement_missing', device=device)
+    preserved = preserved_slots(book, requests, time)
+    assignment = best(data, requests, current, retained, preserved, names,
+                      data.get('preference', PREFERENCES[0]))
+    require(assignment, 'transfer_unsatisfiable')
+    for name in names:
+        invalidate(book, name, time)
+    states, sections = {}, {}
+    for name in names:
+        owned, combo = assignment[name]
+        combinations = [dict(row) for row in requests[name]['combinations']
+                        if set(row['rectifiers']) <= set(owned)]
+        config = book.add('supply_versions', f"{name}/{requests[name]['version']}",
+                          dict(section=name, version=requests[name]['version'], effective=time, evidence=evidence,
+                               limits=current[name]['limits'], rectifiers=list(owned), combinations=combinations,
+                               cells=current[name]['cells'], boundaries=current[name]['boundaries']))
+        states[name] = write_state(book, config, list(combo['rectifiers']), False, time, evidence,
+                                   key=f'{book.seq}/{name}')
+        book.put('supply_sections', name, dict(book.get('supply_sections', name), version=requests[name]['version']))
+        sections[name] = dict(previous=requests[name]['previous'], version=requests[name]['version'],
+                              retired=[r for r in current[name]['rectifiers'] if r in retired],
+                              rectifiers=list(owned), combinations=combinations,
+                              available=list(combo['rectifiers']))
+    rows = []
+    for slot in preserved:
+        state = states[slot['section']]
+        rows.append(book.put('current_slots', slot['id'], dict(
+            slot, version=requests[slot['section']]['version'], status='planned', state=state,
+            assessment=calculate(slot['d'], slot['b'], slot['h'], state['parameters'], slot['duration']))))
+    ownership = {device: name for name in names for device in assignment[name][0]}
+    require(sorted(ownership) == retained, 'transfer_ownership_incomplete')
+    return dict(time=time, valid=data['valid'], retired=sorted(retired), ownership=ownership,
+                sections=sections,
+                preserved={row['id']: dict(slot=row['id'], section=row['section'], interval=row['interval'],
+                                           version=row['version'], combination=row['state']['parameters'],
+                                           assessment=row['assessment'], status=row['status'])
+                           for row in rows})
+
+
+def preserved_slots(book, requests, time):
+    kept = []
+    for slot in book.rows('current_slots'):
+        if slot['section'] not in requests or slot['status'] != 'planned':
+            continue
+        if slot['interval'][0] < time or slot['h'] != 0 or slot['state']['reason'] != 'ok':
+            continue
+        require(not slot['assessment']['reasons'], 'transfer_window_unqualified', slot=slot['id'])
+        require(slot['state']['version'] == requests[slot['section']]['previous'],
+                'stale_supply_version', slot=slot['id'])
+        kept.append(slot)
+    return kept
+
+
+def boundary_guard(book, current, names):
+    for left in names:
+        for right in names:
+            if left != right:
+                require(not overlaps(current[left]['limits'], current[right]['limits']), 'section_overlap')
+        direct = {b['other']: b for b in current[left]['boundaries']}
+        for other in names:
+            if other == left:
+                continue
+            reverse = next((b for b in current[other]['boundaries'] if b['other'] == left), None)
+            edge = direct.get(other)
+            require((edge is None and reverse is None) or
+                    (edge and reverse and edge['point'] == reverse['point'] and edge['bridge'] == reverse['bridge']),
+                    'topology_boundary_conflict')
+        for section in book.rows('supply_sections'):
+            if section['id'] in names:
+                continue
+            config = book.get('supply_versions', f"{section['id']}/{section['version']}")
+            require(not overlaps(config['limits'], current[left]['limits']), 'section_overlap')
+
+
+def best(data, requests, current, retained, preserved, names, preference):
+    ownerships = []
+    ordered = sorted(retained)
+    def walk(index, owned):
+        if index == len(ordered):
+            ownerships.append({name: list(owned[name]) for name in names})
+            return
+        for name in names:
+            if ordered[index] in requests[name]['rectifiers']:
+                owned[name].append(ordered[index])
+                walk(index + 1, owned)
+                owned[name].pop()
+    walk(0, {name: [] for name in names})
+    feasible = []
+    for owned in ownerships:
+        chosen = {}
+        for name in names:
+            options = [row for row in requests[name]['combinations']
+                       if set(row['rectifiers']) <= set(owned[name])
+                       and section_ok(name, row, preserved)]
+            if not options:
+                break
+            chosen[name] = min(options, key=lambda row: (len(row['rectifiers']), tuple(row['rectifiers'])))
+        else:
+            feasible.append((owned, chosen))
+    if not feasible:
+        return None
+    selected = min(feasible, key=lambda item: rank(data, item[0], item[1], current, preserved, names, preference))
+    return {name: (selected[0][name], selected[1][name]) for name in names}
+
+
+def section_ok(name, combo, preserved):
+    return all(not calculate(slot['d'], slot['b'], slot['h'], combo, slot['duration'])['reasons']
+               for slot in preserved if slot['section'] == name)
+
+
+def rank(data, owned, chosen, current, preserved, names, preference):
+    loss = failure_loss(data, owned, preserved)
+    moves = 0
+    placed = set().union(*(set(owned[name]) for name in names))
+    for device in sorted(set().union(*(set(current[name]['rectifiers']) for name in names)) & placed):
+        old = next((name for name in names if device in current[name]['rectifiers']), None)
+        new = next((name for name in names if device in owned[name]), None)
+        moves += old != new
+    changed = sum(1 for name in names if set(chosen[name]['rectifiers']) != set(current[name]['rectifiers']))
+    primary = (loss, moves, changed) if preference == 'resilience' else (moves, changed, loss)
+    return primary + (tuple((name, tuple(sorted(owned[name])), tuple(chosen[name]['rectifiers']))
+                             for name in names),)
+
+
+def failure_loss(data, owned, preserved):
+    failure = data.get('failure')
+    if not failure:
+        return 0
+    section = failure['section']
+    remaining = set(owned[section]) - set(failure['devices'])
+    rows = [row for row in request(data, section)['combinations'] if set(row['rectifiers']) <= remaining]
+    return sum(1 for slot in preserved if slot['section'] == section
+               and not any(not calculate(slot['d'], slot['b'], slot['h'], row, slot['duration'])['reasons']
+                           for row in rows))
+
+
+def request(data, section):
+    return next(row for row in data['sections'] if row['section'] == section)
+
+
 def interval(value):
     return pair(value, seconds, True)
 
@@ -229,4 +428,5 @@ ACTIONS = {
     ('execute', 'charge'): (charge, lambda x: parse_fields(x, dict(batch=ident, sections=unique_ids, valid=interval, amount=positive)), True),
     ('execute', 'settle'): (settle, lambda x: parse_fields(x, dict(slot=ident, version=ident, d=nonnegative,
                                      b=nonnegative, outage=boolean), dict(cut=seconds)), True),
+    ('execute', 'transfer'): (transfer, transfer_input, True),
 }

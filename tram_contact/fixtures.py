@@ -74,6 +74,31 @@ def charge(s, key, sections, amount, at=3):
     return s.s('charge', batch=key, sections=sections, valid=[at, 10000], amount=amount, at=at)
 
 
+def combination(rectifiers, u0=700, resistance=0, rated=100, voltage=('690', 710)):
+    return dict(rectifiers=list(rectifiers), u0=u0, resistance=resistance, rated=rated, voltage=list(voltage))
+
+
+def transfer_section(name, previous, version, rectifiers, combinations):
+    return dict(section=name, previous=previous, version=version,
+                rectifiers=list(rectifiers), combinations=combinations)
+
+
+def group_open(s, a_alone=80, b_alone=70, b_x=100):
+    east = [combination(['a'], rated=a_alone), combination(['a', 'r'], rated=100),
+            combination(['r'], rated=100)]
+    west = [combination(['b', 'x'], rated=b_x), combination(['b'], rated=b_alone)]
+    s.s('section', section='east', version='v1', limits=[0, 1000], cells=['wire'], rectifiers=['a', 'r'],
+        boundaries=[dict(other='west', point=1000, bridge=True)], combinations=east, **OPEN)
+    s.s('section', section='west', version='v1', limits=[1000, 2000], cells=['west-wire'], rectifiers=['b', 'x'],
+        boundaries=[dict(other='east', point=1000, bridge=True)], combinations=west, **OPEN)
+    for key, name in (('east', 'east-slot'), ('west', 'west-slot')):
+        s.s('slot', slot=name, section=key, interval=[30, 40], version='v1', d=80, b=0, h=0)
+
+
+def transfer(s, at, sections, retired, **extra):
+    return s.s('transfer', valid=at, sections=sections, retired=retired, at=at, **extra)
+
+
 def contact_open(s, offline=False, missing=False, minimum=4500, cell='wire', limits=None):
     limits = limits or [0, 1000]
     for name, per_m, per_arc in [('carbon', 2, 20), ('copper', 1, 10)]:
